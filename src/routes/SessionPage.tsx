@@ -1,11 +1,11 @@
 /**
- * SessionPage orchestrator — Phase 7e (Task #11, S7.6).
+ * SessionPage orchestrator — dictation only.
  *
  * Contract (AC-3):
- *   The session is ENDLESS — no internal attempt counter terminates it.
- *   Completing an attempt shows a score and an explicit "Next attempt" button.
- *   There is NO auto-advance. The user must press the button to continue.
- *   Only the "Exit" button ends the session.
+ *   The session is endless unless a submission cap is chosen on the setup
+ *   screen. Completing an attempt shows a score and an explicit "Next attempt"
+ *   button. There is NO auto-advance. The user must press the button to
+ *   continue. Only the "Exit" button ends the session early.
  *
  * AC-7 partial-answer preservation:
  *   The Staff/Piano toggle does NOT clear the in-progress answer.
@@ -22,73 +22,33 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import { Note as TonalNote } from 'tonal';
 
-// DB
 import { get as getRecipe } from '../db/recipes';
 import { append } from '../db/attempts';
 import { tickForToday } from '../db/streak';
 
-// Audio
 import { playMelody } from '../audio/player';
 import { initAudio } from '../audio/synth';
 
-// Music
 import { pitchFor } from '../music/tonality';
 import { solfegeFor } from '../music/solfege';
 import { degreeLabel } from '../music/degreeLabel';
 
-// Mode modules
 import { dictationModule } from '../modes/dictation';
-import { sightSingingMode } from '../modes/sightSinging';
-import type { SightSingingVerdict } from '../modes/sightSinging';
-import {
-  run as intervalRun,
-  intervalRecognitionMode,
-} from '../modes/intervalRecognition';
-import type { IntervalAnswer, Direction } from '../modes/intervalRecognition';
-import { scaleDegreeMode } from '../modes/scaleDegree';
 
-// Store
 import { useSessionStore } from '../store/sessionStore';
 
-// Components
-import ModeSelector from '../components/ModeSelector';
 import StaffAnswerInterface from '../components/StaffAnswerInterface';
 import DegreeButtonAnswerInterface from '../components/DegreeButtonAnswerInterface';
-import SightSingingView from '../components/SightSingingView';
 import NotFoundPage from './NotFoundPage';
 
-// Types
-import type {
-  DrillRecipe,
-  ScaleDegree,
-  ModeName,
-} from '../types/recipe';
-import type { PlayerMode, AnswerInterface, Attempt } from '../types/attempt';
+import type { DrillRecipe, ScaleDegree } from '../types/recipe';
+import type { AnswerInterface, Attempt } from '../types/attempt';
 import type { Note } from '../types/note';
 import type { GeneratedMelody } from '../types/melody';
 import {
   DEFAULT_LOW_NOTE,
   DEFAULT_HIGH_NOTE,
 } from '../music/melodyGenerator';
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-/** All interval names produced by tonal's Interval.distance. */
-const INTERVAL_NAMES = [
-  '1P', '2m', '2M', '3m', '3M', '4P', '5d',
-  '5P', '6m', '6M', '7m', '7M', '8P',
-] as const;
-
-const DIRECTIONS: Direction[] = ['ascending', 'descending', 'unison'];
-
-const MODE_LABEL: Record<PlayerMode, string> = {
-  dictation: 'Dictation',
-  sightSinging: 'Sight-singing',
-  intervalRecognition: 'Interval Recognition',
-  scaleDegree: 'Scale Degree',
-};
 
 /** Submission-cap choices offered when entering Dictation mode. */
 const SUBMISSION_LIMIT_OPTIONS: ReadonlyArray<number | 'endless'> = [
@@ -110,15 +70,7 @@ function midiOf(name: string): number {
   return TonalNote.midi(name) ?? -1;
 }
 
-// ---------------------------------------------------------------------------
-// Phase type
-// ---------------------------------------------------------------------------
-
-type Phase = 'mode-select' | 'setup' | 'running' | 'answering' | 'result';
-
-// ---------------------------------------------------------------------------
-// Sub-components (defined in this file — single-use in SessionPage only)
-// ---------------------------------------------------------------------------
+type Phase = 'setup' | 'running' | 'answering' | 'result';
 
 function midiName(midi: number): string {
   const name = TonalNote.fromMidi(midi);
@@ -295,108 +247,6 @@ function DictationAnswerPanel({
   );
 }
 
-/** Interval recognition panel — name select + direction buttons + submit. */
-function IntervalPanel({
-  intervalName,
-  intervalDir,
-  onNameChange,
-  onDirChange,
-  onSubmit,
-}: {
-  intervalName: string;
-  intervalDir: Direction | '';
-  onNameChange: (n: string) => void;
-  onDirChange: (d: Direction) => void;
-  onSubmit: () => void;
-}) {
-  const canSubmit = intervalName !== '' && intervalDir !== '';
-  return (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <div>
-        <label htmlFor="interval-name-select" className="section-title" style={{ display: 'block' }}>
-          Interval name
-        </label>
-        <select
-          id="interval-name-select"
-          className="input"
-          value={intervalName}
-          onChange={(e) => onNameChange(e.target.value)}
-          aria-label="Interval name"
-        >
-          <option value="">— select —</option>
-          {INTERVAL_NAMES.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <span className="section-title" style={{ display: 'block' }}>Direction</span>
-        <div
-          role="group"
-          aria-label="Interval direction"
-          style={{ display: 'flex', gap: 6 }}
-        >
-          {DIRECTIONS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              className="btn-toggle"
-              aria-pressed={intervalDir === d}
-              onClick={() => onDirChange(d)}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div>
-        <button
-          type="button"
-          className="btn btn-primary btn-lg"
-          disabled={!canSubmit}
-          onClick={onSubmit}
-          aria-label="Submit interval answer"
-        >
-          Submit
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Scale-degree panel — staff or buttons interface; one tap = immediate submit. */
-function ScaleDegreePanel({
-  tonic,
-  mode,
-  allowedDegrees,
-  answerInterface,
-  onAnswer,
-}: {
-  tonic: string;
-  mode: ModeName;
-  allowedDegrees: readonly ScaleDegree[];
-  answerInterface: AnswerInterface;
-  onAnswer: (degree: ScaleDegree) => void;
-}) {
-  const handleAnswer = (degree: ScaleDegree) => onAnswer(degree);
-  return answerInterface === 'staff' ? (
-    <StaffAnswerInterface tonic={tonic} mode={mode} onAnswer={handleAnswer} />
-  ) : (
-    <DegreeButtonAnswerInterface
-      tonic={tonic}
-      mode={mode}
-      allowedDegrees={allowedDegrees}
-      onAnswer={handleAnswer}
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SessionPage
-// ---------------------------------------------------------------------------
-
 export default function SessionPage() {
   const { recipeId } = useParams<{ recipeId: string }>();
   const navigate = useNavigate();
@@ -416,15 +266,11 @@ export default function SessionPage() {
     });
   }, [recipeId]);
 
-  const [phase, setPhase] = useState<Phase>('mode-select');
-  const [activeMode, setActiveMode] = useState<PlayerMode | null>(null);
+  const [phase, setPhase] = useState<Phase>('setup');
 
-  const [expected, setExpected] = useState<unknown>(null);
+  const [expected, setExpected] = useState<GeneratedMelody | null>(null);
   const [startedAt, setStartedAt] = useState<number>(0);
   const [currentMelody, setCurrentMelody] = useState<GeneratedMelody>([]);
-
-  const [intervalName, setIntervalName] = useState<string>('');
-  const [intervalDir, setIntervalDir] = useState<Direction | ''>('');
 
   const [lastScore, setLastScore] = useState<0 | 0.5 | 1 | null>(null);
   const [lastDictationAnswer, setLastDictationAnswer] = useState<Note[]>([]);
@@ -458,54 +304,25 @@ export default function SessionPage() {
     endSession,
   } = useSessionStore();
 
-  function resetPerModeState() {
-    setIntervalName('');
-    setIntervalDir('');
-  }
-
-  async function runAttempt(mode: PlayerMode) {
+  async function runAttempt() {
     if (!recipe) return;
     setPhase('running');
     clearPartialAnswer();
-    resetPerModeState();
     setLastDictationAnswer([]);
 
     const sessionState = { partialAnswer: null };
     const effectiveRecipe = recipeForSession();
 
     try {
-      if (mode === 'dictation') {
-        const r = await dictationModule.run(effectiveRecipe, sessionState);
-        setExpected(r.expected);
-        setStartedAt(r.startedAt);
-        setCurrentMelody(r.expected);
-      } else if (mode === 'sightSinging') {
-        const r = await sightSingingMode.run(effectiveRecipe, sessionState);
-        setExpected(r.expected);
-        setStartedAt(r.startedAt);
-        setCurrentMelody(r.expected);
-      } else if (mode === 'intervalRecognition') {
-        const r = await intervalRun(effectiveRecipe, sessionState);
-        setExpected(r.expected);
-        setStartedAt(r.startedAt);
-        setCurrentMelody(r.melody);
-      } else {
-        const r = await scaleDegreeMode.run(effectiveRecipe, sessionState);
-        setExpected(r.expected);
-        setStartedAt(r.startedAt);
-        setCurrentMelody([]);
-      }
+      const r = await dictationModule.run(effectiveRecipe, sessionState);
+      setExpected(r.expected);
+      setStartedAt(r.startedAt);
+      setCurrentMelody(r.expected);
       setPhase('answering');
     } catch (err) {
       console.error('[SessionPage] run error:', err);
       setPhase('answering');
     }
-  }
-
-  function handleSelectMode(mode: PlayerMode) {
-    if (!recipe) return;
-    setActiveMode(mode);
-    setPhase('setup');
   }
 
   function setupRangeError(): string | null {
@@ -517,60 +334,34 @@ export default function SessionPage() {
     return null;
   }
 
-  async function handleStartFromSetup(limit: number | null = null) {
-    if (!recipe || !activeMode) return;
+  async function handleStartFromSetup(limit: number | null) {
+    if (!recipe) return;
     if (setupRangeError()) return;
-    if (activeMode === 'dictation') {
-      setSubmissionLimit(limit);
-      setSubmissionsCompleted(0);
-      setTallyCorrect(0);
-      setTallyIncorrect(0);
-    }
+    setSubmissionLimit(limit);
+    setSubmissionsCompleted(0);
+    setTallyCorrect(0);
+    setTallyIncorrect(0);
     await initAudio();
-    startSession(recipe, activeMode);
-    void runAttempt(activeMode);
+    startSession(recipe, 'dictation');
+    void runAttempt();
   }
 
-  async function submitAnswer(answer: unknown) {
-    if (!activeMode || !recipe) return;
+  async function submitAnswer(answer: Note[]) {
+    if (!recipe || expected === null) return;
 
-    let score: 0 | 0.5 | 1;
-    if (activeMode === 'dictation') {
-      score = dictationModule.score(
-        expected as GeneratedMelody,
-        answer as Note[],
-      );
-      setLastDictationAnswer(answer as Note[]);
-    } else if (activeMode === 'sightSinging') {
-      score = sightSingingMode.score(
-        expected as GeneratedMelody,
-        answer as SightSingingVerdict,
-      );
-    } else if (activeMode === 'intervalRecognition') {
-      score = intervalRecognitionMode.score(
-        expected as IntervalAnswer,
-        answer as IntervalAnswer,
-      );
-    } else {
-      score = scaleDegreeMode.score(
-        expected as ScaleDegree,
-        answer as ScaleDegree,
-      );
-    }
-
+    const score = dictationModule.score(expected, answer);
+    setLastDictationAnswer(answer);
     setLastScore(score);
     clearPartialAnswer();
 
-    if (activeMode === 'dictation') {
-      setSubmissionsCompleted((prev) => prev + 1);
-      if (score === 1) setTallyCorrect((prev) => prev + 1);
-      else setTallyIncorrect((prev) => prev + 1);
-    }
+    setSubmissionsCompleted((prev) => prev + 1);
+    if (score === 1) setTallyCorrect((prev) => prev + 1);
+    else setTallyIncorrect((prev) => prev + 1);
 
     const attempt: Attempt = {
       id: uuidv4(),
       recipeId: recipe.id,
-      mode: activeMode,
+      mode: 'dictation',
       answerInterface,
       melody: currentMelody,
       answer,
@@ -585,10 +376,9 @@ export default function SessionPage() {
   }
 
   function handleDictationNote(degree: ScaleDegree, midiOffsetFromTonic: number) {
-    if (activeMode !== 'dictation' || expected === null || !recipe) return;
-    const melody = expected as GeneratedMelody;
+    if (expected === null || !recipe) return;
     const current = Array.isArray(partialAnswer) ? (partialAnswer as Note[]) : [];
-    if (current.length >= melody.length) return;
+    if (current.length >= expected.length) return;
 
     const tonicMidi = pitchFor(recipe.tonic, { degree: 1, alteration: 'natural' }, 0);
     const note: Note = {
@@ -600,38 +390,29 @@ export default function SessionPage() {
   }
 
   function handleDictationDeleteAt(index: number) {
-    if (activeMode !== 'dictation') return;
     const current = Array.isArray(partialAnswer) ? (partialAnswer as Note[]) : [];
     if (index < 0 || index >= current.length) return;
     setPartialAnswer(current.filter((_, i) => i !== index));
   }
 
   function handleDictationSubmit() {
-    if (activeMode !== 'dictation' || expected === null) return;
-    const melody = expected as GeneratedMelody;
+    if (expected === null) return;
     const current = Array.isArray(partialAnswer) ? (partialAnswer as Note[]) : [];
-    if (current.length !== melody.length) return;
+    if (current.length !== expected.length) return;
     void submitAnswer(current);
   }
 
-  function handleScaleDegreeAnswer(degree: ScaleDegree) {
-    void submitAnswer(degree);
-  }
-
   function handleNext() {
-    if (activeMode) {
-      void runAttempt(activeMode);
-    }
+    void runAttempt();
   }
 
   function handleRestart() {
-    if (!activeMode) return;
     setSubmissionsCompleted(0);
     setTallyCorrect(0);
     setTallyIncorrect(0);
     setLastScore(null);
     setLastDictationAnswer([]);
-    void runAttempt(activeMode);
+    void runAttempt();
   }
 
   function handleExit() {
@@ -640,7 +421,7 @@ export default function SessionPage() {
   }
 
   useEffect(() => {
-    if (activeMode !== 'dictation' || phase !== 'answering') return;
+    if (phase !== 'answering') return;
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -652,8 +433,7 @@ export default function SessionPage() {
         handleDictationDeleteAt(current.length - 1);
       } else if (e.key === 'Enter') {
         const current = Array.isArray(partialAnswer) ? (partialAnswer as Note[]) : [];
-        const melody = expected as GeneratedMelody | null;
-        if (melody && current.length === melody.length) {
+        if (expected && current.length === expected.length) {
           e.preventDefault();
           handleDictationSubmit();
         }
@@ -661,7 +441,7 @@ export default function SessionPage() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeMode, phase, partialAnswer, expected]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phase, partialAnswer, expected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (notFound) {
     return <NotFoundPage notFoundType="recipe" />;
@@ -671,45 +451,14 @@ export default function SessionPage() {
     return <div className="app-shell muted">Loading…</div>;
   }
 
-  // ── Mode selection ─────────────────────────────────────────────────────
-  if (phase === 'mode-select') {
-    return (
-      <div className="app-shell-narrow">
-        <div className="page-header">
-          <h1 style={{ fontSize: '1.15rem' }}>
-            {recipe.name?.trim() || `${recipe.tonic} ${recipe.mode}`}{' '}
-            <span className="faint" style={{ fontWeight: 400 }}>· {recipe.length} notes</span>
-          </h1>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label="Exit session"
-            onClick={handleExit}
-          >
-            ✕ Exit
-          </button>
-        </div>
-        <h2 className="section-title">Choose a mode</h2>
-        <ModeSelector onSelect={handleSelectMode} />
-      </div>
-    );
-  }
-
-  // ── Setup ──────────────────────────────────────────────────────────────
   if (phase === 'setup') {
     const rangeError = setupRangeError();
-    const headerSubtitle =
-      activeMode === 'dictation'
-        ? 'Dictation'
-        : activeMode
-          ? MODE_LABEL[activeMode]
-          : '';
     return (
       <div className="app-shell-narrow">
         <div className="page-header">
           <h1 style={{ fontSize: '1.15rem' }}>
             {recipe.name?.trim() || `${recipe.tonic} ${recipe.mode}`}{' '}
-            <span className="faint" style={{ fontWeight: 400 }}>· {headerSubtitle}</span>
+            <span className="faint" style={{ fontWeight: 400 }}>· Dictation</span>
           </h1>
           <button
             type="button"
@@ -758,49 +507,36 @@ export default function SessionPage() {
           )}
         </section>
 
-        {activeMode === 'dictation' ? (
-          <section>
-            <h2 className="section-title">How many attempts?</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {SUBMISSION_LIMIT_OPTIONS.map((opt) => {
-                const label = opt === 'endless' ? 'Endless' : String(opt);
-                const value = opt === 'endless' ? null : opt;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    className="option-card"
-                    aria-label={label}
-                    disabled={rangeError !== null}
-                    onClick={() => handleStartFromSetup(value)}
-                  >
-                    <span style={{ fontWeight: 600, fontSize: '1rem' }}>{label}</span>
-                    {opt !== 'endless' && (
-                      <span className="muted tiny" style={{ marginLeft: 8 }}>
-                        attempts then session ends
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary btn-lg"
-            aria-label="Start"
-            disabled={rangeError !== null}
-            onClick={() => handleStartFromSetup(null)}
-          >
-            Start →
-          </button>
-        )}
+        <section>
+          <h2 className="section-title">How many attempts?</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {SUBMISSION_LIMIT_OPTIONS.map((opt) => {
+              const label = opt === 'endless' ? 'Endless' : String(opt);
+              const value = opt === 'endless' ? null : opt;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  className="option-card"
+                  aria-label={label}
+                  disabled={rangeError !== null}
+                  onClick={() => handleStartFromSetup(value)}
+                >
+                  <span style={{ fontWeight: 600, fontSize: '1rem' }}>{label}</span>
+                  {opt !== 'endless' && (
+                    <span className="muted tiny" style={{ marginLeft: 8 }}>
+                      attempts then session ends
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
     );
   }
 
-  // ── Running ────────────────────────────────────────────────────────────
   if (phase === 'running') {
     return (
       <div className="app-shell" style={{ textAlign: 'center', paddingTop: '4rem' }}>
@@ -810,18 +546,11 @@ export default function SessionPage() {
     );
   }
 
-  // ── Answering + Result ─────────────────────────────────────────────────
-  const showInterfaceToggle =
-    phase === 'answering' &&
-    (activeMode === 'dictation' || activeMode === 'scaleDegree');
-
   return (
     <div className="app-shell">
       <div className="page-header">
         <span className="muted" style={{ fontWeight: 500, fontSize: '0.9rem' }}>
-          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-            {activeMode ? MODE_LABEL[activeMode] : ''}
-          </span>{' '}
+          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Dictation</span>{' '}
           · {recipe.name?.trim() || `${recipe.tonic} ${recipe.mode}`}
         </span>
         <button
@@ -834,7 +563,7 @@ export default function SessionPage() {
         </button>
       </div>
 
-      {showInterfaceToggle && (
+      {phase === 'answering' && (
         <div
           role="group"
           aria-label="Answer interface"
@@ -858,56 +587,20 @@ export default function SessionPage() {
         </div>
       )}
 
-      {phase === 'answering' && (
+      {phase === 'answering' && expected && (
         <div style={{ marginBottom: '1rem' }}>
-          {activeMode === 'dictation' && recipe && (
-            <DictationAnswerPanel
-              recipe={recipe}
-              expected={expected as GeneratedMelody}
-              partialNotes={
-                Array.isArray(partialAnswer) ? (partialAnswer as Note[]) : []
-              }
-              answerInterface={answerInterface}
-              onNote={handleDictationNote}
-              onDeleteAt={handleDictationDeleteAt}
-              onSubmit={handleDictationSubmit}
-              onPlayMelody={() => void playMelody(currentMelody)}
-            />
-          )}
-
-          {activeMode === 'sightSinging' && recipe && (
-            <SightSingingView
-              recipe={recipe}
-              melody={currentMelody}
-              onComplete={(v) => void submitAnswer(v)}
-            />
-          )}
-
-          {activeMode === 'intervalRecognition' && (
-            <IntervalPanel
-              intervalName={intervalName}
-              intervalDir={intervalDir}
-              onNameChange={setIntervalName}
-              onDirChange={setIntervalDir}
-              onSubmit={() => {
-                if (!intervalName || !intervalDir) return;
-                void submitAnswer({
-                  name: intervalName,
-                  direction: intervalDir,
-                } satisfies IntervalAnswer);
-              }}
-            />
-          )}
-
-          {activeMode === 'scaleDegree' && recipe && (
-            <ScaleDegreePanel
-              tonic={recipe.tonic}
-              mode={recipe.mode}
-              allowedDegrees={recipe.allowedScaleDegrees}
-              answerInterface={answerInterface}
-              onAnswer={handleScaleDegreeAnswer}
-            />
-          )}
+          <DictationAnswerPanel
+            recipe={recipe}
+            expected={expected}
+            partialNotes={
+              Array.isArray(partialAnswer) ? (partialAnswer as Note[]) : []
+            }
+            answerInterface={answerInterface}
+            onNote={handleDictationNote}
+            onDeleteAt={handleDictationDeleteAt}
+            onSubmit={handleDictationSubmit}
+            onPlayMelody={() => void playMelody(currentMelody)}
+          />
         </div>
       )}
 
@@ -931,27 +624,12 @@ export default function SessionPage() {
           </div>
           <div className="result-meta">Score: {lastScore}</div>
 
-          {activeMode === 'sightSinging' && (
-            <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void playMelody(currentMelody)}
-                aria-label="Play reference melody"
-              >
-                ▶ Play reference
-              </button>
-            </div>
-          )}
+          <DictationDebugPanel
+            expected={currentMelody}
+            input={lastDictationAnswer}
+          />
 
-          {activeMode === 'dictation' && (
-            <DictationDebugPanel
-              expected={currentMelody}
-              input={lastDictationAnswer}
-            />
-          )}
-
-          {activeMode === 'dictation' && submissionLimit !== null && (
+          {submissionLimit !== null && (
             <div
               aria-live="polite"
               className="faint tiny"
@@ -961,8 +639,7 @@ export default function SessionPage() {
             </div>
           )}
 
-          {activeMode === 'dictation' &&
-          submissionLimit !== null &&
+          {submissionLimit !== null &&
           submissionsCompleted >= submissionLimit ? (
             <div style={{ marginTop: 20, textAlign: 'center' }}>
               <h3 style={{ margin: '0 0 8px' }}>Session complete</h3>

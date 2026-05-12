@@ -127,10 +127,10 @@ describe('sessionStore — startSession', () => {
     useSessionStore.getState().startSession(makeRecipe(), 'dictation');
     useSessionStore.getState().setPartialAnswer([{ pitch: 64 }]);
 
-    useSessionStore.getState().startSession(makeRecipe(), 'sightSinging');
+    useSessionStore.getState().startSession(makeRecipe(), 'dictation');
 
     expect(useSessionStore.getState().partialAnswer).toBeNull();
-    expect(useSessionStore.getState().mode).toBe('sightSinging');
+    expect(useSessionStore.getState().mode).toBe('dictation');
   });
 });
 

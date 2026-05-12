@@ -11,13 +11,8 @@ import { useProgressStore } from '../store/progressStore';
 import StreakBadge from '../components/StreakBadge';
 import type { Attempt } from '../types/attempt';
 
-function modeLabel(mode: Attempt['mode']): string {
-  switch (mode) {
-    case 'dictation':          return 'Dictation';
-    case 'sightSinging':       return 'Sight-singing';
-    case 'intervalRecognition': return 'Interval';
-    case 'scaleDegree':        return 'Scale degree';
-  }
+function modeLabel(_mode: Attempt['mode']): string {
+  return 'Dictation';
 }
 
 function formatDate(ms: number): string {

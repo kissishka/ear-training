@@ -114,12 +114,11 @@ describe('HistoryPage — AC-5 history view renders', () => {
     seedStore({
       recentAttempts: [
         makeAttempt({ id: 'a1', mode: 'dictation' }),
-        makeAttempt({ id: 'a2', mode: 'sightSinging' }),
+        makeAttempt({ id: 'a2', mode: 'dictation' }),
       ],
     });
     render(<HistoryPage />);
-    expect(screen.getByText('Dictation')).toBeTruthy();
-    expect(screen.getByText('Sight-singing')).toBeTruthy();
+    expect(screen.getAllByText('Dictation')).toHaveLength(2);
   });
 
   it('shows score labels — Correct / Partial / Wrong', () => {

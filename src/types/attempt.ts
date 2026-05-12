@@ -1,6 +1,6 @@
 import type { GeneratedMelody } from './melody';
 
-export type PlayerMode = 'dictation' | 'sightSinging' | 'intervalRecognition' | 'scaleDegree';
+export type PlayerMode = 'dictation';
 export type AnswerInterface = 'staff' | 'piano';
 
 export interface Attempt {
