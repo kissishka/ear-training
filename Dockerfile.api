@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.7
+
+# ─── Runtime stage: Hono + node:sqlite, executed by tsx ──────────────────────
+# The server is run directly from TypeScript via tsx because tsconfig.server.json
+# uses `noEmit: true` + `allowImportingTsExtensions: true`. Compiling to JS would
+# require rewriting the `.ts` import specifiers, so we ship tsx as a runtime tool.
+FROM node:24-alpine AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=3001 \
+    EAR_TRAINING_DB=/data/ear-training.db
+
+# Install production deps. tsx is installed globally so it ends up on PATH at
+# /usr/local/bin/tsx and survives any subsequent `npm` operations — `--no-save`
+# into the project's node_modules gets pruned by npm's tree reconciliation.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+ && npm install -g --no-audit --no-fund tsx@4.21.0 \
+ && npm cache clean --force
+
+# Server sources + tsconfigs needed by tsx for resolution
+COPY --chown=node:node server ./server
+COPY --chown=node:node src/types ./src/types
+COPY --chown=node:node tsconfig.json tsconfig.server.json ./
+
+# Persistent data dir. In K8s this is overridden by a PVC mount; the chown here
+# only seeds the empty mount point — actual ownership comes from `fsGroup`.
+RUN mkdir -p /data && chown -R node:node /data /app
+
+USER node
+
+EXPOSE 3001
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3001/api/recipes >/dev/null 2>&1 || exit 1
+
+CMD ["tsx", "server/index.ts"]

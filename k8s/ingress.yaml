@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ear-training
+  namespace: ear-training
+  labels:
+    app.kubernetes.io/name: ear-training
+  # annotations:
+  #   # cert-manager (uncomment + set issuer name to enable TLS via Let's Encrypt)
+  #   cert-manager.io/cluster-issuer: letsencrypt-prod
+  #   # ingress-nginx tweaks
+  #   nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+spec:
+  # Change to "traefik" on k3s, or omit to use the cluster default.
+  ingressClassName: nginx
+  rules:
+    - host: ear-training.local     # <-- replace with your real domain
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+  # tls:
+  #   - hosts:
+  #       - ear-training.local
+  #     secretName: ear-training-tls

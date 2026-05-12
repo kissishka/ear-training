@@ -1,0 +1,35 @@
+# Local end-to-end smoke test of the same images that ship to Kubernetes.
+#   docker compose up --build
+#   open http://localhost:8080
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      PORT: "3001"
+      EAR_TRAINING_DB: /data/ear-training.db
+      NODE_ENV: production
+    volumes:
+      - ear-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/recipes"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ear-data:

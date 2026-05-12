@@ -1,0 +1,31 @@
+# VCS / tooling
+.git
+.gitignore
+.github
+
+# Dev environment
+.vscode
+.idea
+.DS_Store
+*.log
+
+# Project-local tool dirs
+.claude
+.omc
+
+# Build / runtime artefacts (rebuilt inside the image)
+node_modules
+dist
+coverage
+data
+
+# Tests are not compiled by `tsc -b` (tsconfig.json only refs app+node)
+# and Vite never bundles them. Exclude to shrink the build context.
+tests
+src/test-setup.ts
+vitest.config.ts
+
+# Docker / k8s itself shouldn't end up inside the image
+Dockerfile*
+docker-compose.yml
+k8s

@@ -1,0 +1,6 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ear-training
+  labels:
+    app.kubernetes.io/name: ear-training

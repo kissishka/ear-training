@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: ear-training
+
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - api-deployment.yaml
+  - api-service.yaml
+  - web-deployment.yaml
+  - web-service.yaml
+  - ingress.yaml
+
+commonLabels:
+  app.kubernetes.io/name: ear-training
+
+# Override image tags without editing the deployment manifests:
+#   kustomize edit set image ear-training-api=registry.example.com/ear-api:v1.2.3
+images:
+  - name: ear-training-api
+    newTag: latest
+  - name: ear-training-web
+    newTag: latest
